@@ -1,7 +1,7 @@
 'use strict';
 const main=document.querySelector('main'), notice=document.querySelector('aside');
 const read=(k,d)=>JSON.parse(localStorage.getItem(k)||JSON.stringify(d));
-let config=read('config',{}), session=read('session',null), local=!session, orders=[], me={}, order=null, team=[], page='', busy=false, timer;
+let config=read('config',{url:'https://xisasrzslhsebnkvszvp.supabase.co',key:'sb_publishable_DtAR0H_WjTqiY6Kj9EqNEQ_kOOq99hX'}), session=read('session',null), local=!session, orders=[], me={}, order=null, team=[], page='', busy=false, timer;
 const el=(tag,text,parent=main,cls='')=>{const n=document.createElement(tag);n.textContent=text;n.className=cls;parent.append(n);return n};
 function say(msg){notice.textContent=msg;notice.hidden=false;clearTimeout(timer);timer=setTimeout(()=>notice.hidden=true,6500)}
 async function run(fn){if(busy)return;busy=true;try{await fn()}catch(e){say(e.message||String(e))}finally{busy=false}}
@@ -39,6 +39,7 @@ async function home(){const d=await api('home');orders=d.orders;me=d.me;order=nu
 function settings(){order=null;screen('settings',session?'Účet':'Připojení týmu');
  if(session){el('p',session.user.email);button('Zpět na objednávky',home);button('Odhlásit se',async()=>{try{await request('/auth/v1/logout',{},session.access_token)}catch{}storeSession(null);me={};orders=[];team=[];settings()});return}
  const url=field('URL projektu Supabase',config.url,'url'),key=field('Veřejný klíč projektu',config.key),email=field('E-mail','','email'),pass=field('Heslo','','password');
+ const options=document.createElement('details');const title=document.createElement('summary');title.textContent='Nastavení projektu';options.append(title);main.insertBefore(options,email.parentNode);options.append(url.parentNode,key.parentNode);
  button('Přihlásit se',async()=>{const host=new URL(url.value.trim());if(host.protocol!=='https:'||!/^\w[\w-]*\.supabase\.co$/.test(host.hostname))throw Error('Použij HTTPS adresu projektu na supabase.co.');
  const publicKey=key.value.trim();if(!publicKey.startsWith('sb_publishable_')){let role;try{role=JSON.parse(atob(publicKey.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).role}catch{}if(role!=='anon')throw Error('Použij veřejný klíč publishable nebo anon.')}
  config={url:host.origin,key:publicKey};localStorage.setItem('config',JSON.stringify(config));storeSession(await request('/auth/v1/token?grant_type=password',{email:email.value.trim(),password:pass.value}));try{await home()}catch(e){settings();throw e}},'primary');
