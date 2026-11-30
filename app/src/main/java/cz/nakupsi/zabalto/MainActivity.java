@@ -1,17 +1,123 @@
 package cz.nakupsi.zabalto;
-import android.app.*;import android.os.*;import android.content.*;import android.graphics.*;import android.view.*;import android.widget.*;import android.print.*;import android.print.pdf.PrintedPdfDocument;import android.provider.MediaStore;import com.google.zxing.integration.android.*;import com.google.zxing.*;import com.google.zxing.common.BitMatrix;import org.json.*;import java.io.*;
+import android.app.*;
+import android.os.*;
+import android.content.*;
+import android.content.pm.PackageManager;
+import android.graphics.*;
+import android.view.*;
+import android.widget.*;
+import android.print.*;
+import android.print.pdf.PrintedPdfDocument;
+import android.provider.MediaStore;
+import android.webkit.*;
+import android.net.Uri;
+import com.journeyapps.barcodescanner.*;
+import com.google.zxing.*;
+import com.google.zxing.common.BitMatrix;
+import org.json.*;
+import java.io.*;
+import java.util.*;
+
 public class MainActivity extends Activity {
- JSONObject db; LinearLayout root; String active; boolean scanning=false;
- public void onCreate(Bundle b){super.onCreate(b);try{db=new JSONObject(getPreferences(0).getString("db","{}"));}catch(Exception e){db=new JSONObject();} if(b!=null&&db.has(b.getString("active","")))detail(b.getString("active"));else home();}
- protected void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putString("active",active);}
- void save(){getPreferences(0).edit().putString("db",db.toString()).apply();} void put(JSONObject o,String k,Object v){try{o.put(k,v);}catch(Exception e){throw new RuntimeException(e);}}
- void page(String title){ScrollView s=new ScrollView(this);root=new LinearLayout(this);root.setOrientation(1);root.setPadding(28,28,28,28);s.addView(root);setContentView(s);text(title,30);}
- void text(String t,int size){TextView v=new TextView(this);v.setText(t);v.setTextSize(size);v.setPadding(0,12,0,12);root.addView(v);} void button(String t,Runnable r){Button b=new Button(this);b.setText(t);root.addView(b);b.setOnClickListener(v->r.run());}
- void home(){active=null;page("zabalto.\nNakupsi.cz");button("Čtečka • hlasitost +",()->scan());button("Vygenerovat 20 volných štítků",()->{for(int i=0;i<20;i++){String id="NK-"+java.util.UUID.randomUUID().toString().substring(0,12);JSONObject o=new JSONObject();put(o,"stav","Volné");put(db,id,o);}save();home();});button("Tisk volných štítků",()->{java.util.ArrayList<String> ids=new java.util.ArrayList<>();db.keys().forEachRemaining(k->{if(db.optJSONObject(k).optString("stav").equals("Volné"))ids.add(k);});print(ids);});db.keys().forEachRemaining(k->button(k+" • "+db.optJSONObject(k).optString("stav"),()->detail(k)));}
- void edit(JSONObject o,String k,String label){EditText e=new EditText(this);e.setHint(label);e.setText(o.optString(k));root.addView(e);e.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int a,int c,int f){}public void onTextChanged(CharSequence s,int a,int b,int c){put(o,k,s.toString());save();}public void afterTextChanged(android.text.Editable e){}});}
- void detail(String id){active=id;JSONObject o=db.optJSONObject(id);page(id);button("Zpět",()->home());text(o.optString("stav"),20);edit(o,"zakaznik","Zákazník");edit(o,"adresa","Adresa");edit(o,"zbozi","Cena zboží Kč");edit(o,"doprava","Cena dopravy Kč");edit(o,"platba","Zaplaceno Kč");edit(o,"pozice","Skladová pozice");text("Produkty: "+o.optString("produkty"),16);button("Pípnout produkt / pozici",()->scan());button("Vyfotit obsah",()->{try{if(checkSelfPermission(android.Manifest.permission.CAMERA)!=android.content.pm.PackageManager.PERMISSION_GRANTED){requestPermissions(new String[]{android.Manifest.permission.CAMERA},43);return;}startActivityForResult(new Intent(MediaStore.ACTION_IMAGE_CAPTURE),42);}catch(Exception e){toast("Fotoaparát není dostupný");}});String photo=o.optString("foto");if(!photo.isEmpty()){ImageView im=new ImageView(this);im.setImageBitmap(BitmapFactory.decodeFile(photo));im.setAdjustViewBounds(true);root.addView(im);}button("Tisk QR štítku",()->print(java.util.Collections.singletonList(id)));button("Přiřadit objednávku",()->{put(o,"stav","Přiřazeno");save();detail(id);});button("Zabaleno",()->{if(o.optString("foto").isEmpty()){toast("Nejdřív vyfoť obsah");return;}put(o,"stav","Zabaleno");save();detail(id);});button("Expedováno",()->{if(!o.optString("stav").equals("Zabaleno")){toast("Nejdřív dokonči balení");return;}put(o,"stav","Expedováno");save();detail(id);});}
- void toast(String s){Toast.makeText(this,s,Toast.LENGTH_SHORT).show();} void scan(){if(scanning)return;scanning=true;new IntentIntegrator(this).setPrompt("Naskenuj QR nebo čárový kód").setBeepEnabled(true).setOrientationLocked(false).initiateScan();} public boolean onKeyDown(int k,KeyEvent e){if(k==KeyEvent.KEYCODE_VOLUME_UP){if(e.getRepeatCount()==0)scan();return true;}return super.onKeyDown(k,e);}
- protected void onActivityResult(int r,int c,Intent data){super.onActivityResult(r,c,data);if(r==42){if(c==RESULT_OK&&data!=null&&active!=null){try{Bitmap b=(Bitmap)data.getExtras().get("data");File f=new File(getFilesDir(),active+".jpg");try(FileOutputStream out=new FileOutputStream(f)){b.compress(Bitmap.CompressFormat.JPEG,95,out);}put(db.optJSONObject(active),"foto",f.getAbsolutePath());save();detail(active);}catch(Exception e){toast("Fotografii nelze uložit");}}return;}IntentResult result=IntentIntegrator.parseActivityResult(r,c,data);if(result==null)return;scanning=false;String code=result.getContents();if(code==null)return;((Vibrator)getSystemService(VIBRATOR_SERVICE)).vibrate(80);if(db.has(code)){detail(code);return;}if(active!=null){JSONObject o=db.optJSONObject(active);if(code.startsWith("LOC:"))put(o,"pozice",code.substring(4));else put(o,"produkty",o.optString("produkty")+"\n"+code);save();detail(active);}else toast("Neznámý kód: "+code);}
+    WebView web;
+    FrameLayout frame;
+    BarcodeView camera;
+    String pending;
+    void toast(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
+    public void onCreate(Bundle state){
+        super.onCreate(state);
+        frame=new FrameLayout(this);
+        web=new WebView(this);
+        web.setBackgroundColor(0xff101012);
+        web.getSettings().setJavaScriptEnabled(true);
+        web.getSettings().setDomStorageEnabled(true);
+        web.getSettings().setAllowFileAccess(false);
+        web.getSettings().setAllowContentAccess(false);
+        web.setWebChromeClient(new WebChromeClient());
+        web.setWebViewClient(new WebViewClient(){
+            public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){return true;}
+            public WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest r){
+                Uri uri=r.getUrl();
+                if(!"zabalto.invalid".equals(uri.getHost()))return null;
+                String path=uri.getPath();
+                try {
+                    if("/logo.png".equals(path))return new WebResourceResponse("image/png",null,getResources().openRawResource(R.drawable.logo));
+                    if(Arrays.asList("/index.html","/app.js","/style.css").contains(path)){
+                        String type=path.endsWith("html")?"text/html":path.endsWith("js")?"application/javascript":"text/css";
+                        return new WebResourceResponse(type,"UTF-8",getAssets().open(path.substring(1)));
+                    }
+                }catch(Exception ignored){}
+                return new WebResourceResponse("text/plain","UTF-8",null);
+            }
+        });
+        web.addJavascriptInterface(new Bridge(),"Device");
+        frame.addView(web);setContentView(frame);
+        web.loadUrl("https://zabalto.invalid/index.html");
+    }
+    class Bridge {
+        @JavascriptInterface public void scan(){runOnUiThread(()->permit("scan"));}
+        @JavascriptInterface public void photo(){runOnUiThread(()->permit("photo"));}
+        @JavascriptInterface public void labels(String raw){runOnUiThread(()->{
+            try{JSONArray a=new JSONArray(raw);List<String> ids=new ArrayList<>();
+                for(int i=0;i<a.length();i++)ids.add(a.getString(i));print(ids);
+            }catch(Exception ex){toast("Štítky nelze vytisknout.");}
+        });}
+    }
+    void permit(String action){
+        if(camera!=null || pending!=null)return;
+        if(checkSelfPermission(android.Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED){
+            pending=action;requestPermissions(new String[]{android.Manifest.permission.CAMERA},43);return;
+        }
+        if("photo".equals(action)){
+            try{startActivityForResult(new Intent(MediaStore.ACTION_IMAGE_CAPTURE),42);}catch(Exception e){toast("Fotoaparát není dostupný.");}
+        }else openScanner();
+    }
+    public void onRequestPermissionsResult(int r,String[] p,int[] g){
+        super.onRequestPermissionsResult(r,p,g);
+        if(r!=43)return;
+        String action=pending;pending=null;
+        if(action!=null && g.length>0 && g[0]==PackageManager.PERMISSION_GRANTED)permit(action);
+        else toast("Pro skenování povol Zabalto přístup ke kameře.");
+    }
+    int dp(int x){return Math.round(getResources().getDisplayMetrics().density*x);}
+    FrameLayout overlay;
+    void openScanner(){
+        overlay=new FrameLayout(this);overlay.setBackgroundColor(0xff101012);frame.addView(overlay);
+        camera=new BarcodeView(this);overlay.addView(camera);
+        View guide=new View(this){
+            protected void onDraw(Canvas c){
+                Paint p=new Paint(1);p.setColor(0xffef263e);p.setStrokeWidth(dp(4));
+                float h=Math.min(getWidth(),getHeight())*.32f,x=getWidth()/2f,y=getHeight()/2f;
+                for(int i:new int[]{-1,1})for(int j:new int[]{-1,1}){
+                    c.drawLine(x+i*h,y+j*h,x+i*(h-dp(22)),y+j*h,p);
+                    c.drawLine(x+i*h,y+j*h,x+i*h,y+j*(h-dp(22)),p);
+                }
+            }
+        };overlay.addView(guide);
+        Button back=new Button(this);back.setText("‹  Zpět");back.setOnClickListener(v->closeScanner());
+        overlay.addView(back,new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.LEFT));
+        TextView hint=new TextView(this);hint.setText("Naskenuj štítek\nNamiř kameru na QR nebo čárový kód");hint.setTextSize(20);hint.setPadding(dp(24),dp(20),dp(20),dp(28));hint.setTextColor(-1);hint.setBackgroundColor(0xdd141416);
+        overlay.addView(hint,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));
+        camera.addStateListener(new CameraPreview.StateListener(){
+            public void previewSized(){} public void previewStarted(){} public void previewStopped(){} public void cameraClosed(){}
+            public void cameraError(Exception error){closeScanner();toast("Kameru se nepodařilo otevřít. Zkus to znovu.");}
+        });
+        camera.decodeSingle(result->{String code=result.getText();closeScanner();invoke("scanned",code);});
+        camera.resume();
+    }
+    void closeScanner(){if(camera==null)return;camera.pause();camera=null;frame.removeView(overlay);overlay=null;}
+    void invoke(String method,String value){web.evaluateJavascript("window."+method+"("+JSONObject.quote(value)+")",null);}
+    public boolean onKeyDown(int k,KeyEvent e){if(k==KeyEvent.KEYCODE_VOLUME_UP){if(e.getRepeatCount()==0 && camera==null)web.evaluateJavascript("window.startScan && startScan()",null);return true;}return super.onKeyDown(k,e);}
+    public void onBackPressed(){if(camera!=null)closeScanner();else web.evaluateJavascript("window.backPage && backPage()",null);}
+    protected void onPause(){if(camera!=null)camera.pause();super.onPause();}
+    protected void onResume(){super.onResume();if(camera!=null)camera.resume();}
+    protected void onActivityResult(int r,int c,Intent data){super.onActivityResult(r,c,data);
+        if(r==42 && c==RESULT_OK && data!=null && data.getExtras()!=null){
+            Object image=data.getExtras().get("data");
+            if(image instanceof Bitmap){ByteArrayOutputStream buf=new ByteArrayOutputStream();((Bitmap)image).compress(Bitmap.CompressFormat.JPEG,88,buf);
+                invoke("photographed","data:image/jpeg;base64,"+android.util.Base64.encodeToString(buf.toByteArray(),android.util.Base64.NO_WRAP));}
+        }
+    }
  void print(java.util.List<String> ids) {
     if (ids.isEmpty()) {
         toast("Žádné štítky");
@@ -83,3 +189,4 @@ public class MainActivity extends Activity {
     }
  }
 }
+
