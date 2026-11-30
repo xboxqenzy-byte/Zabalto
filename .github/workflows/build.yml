@@ -40,11 +40,17 @@ jobs:
           target: google_apis
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back emulated -no-snapshot
           script: |
+            adb shell wm size 1080x2400
+            adb shell wm density 320
             adb install -g app-debug.apk
             adb shell am start -n cz.nakupsi.zabalto.team/cz.nakupsi.zabalto.MainActivity
-            sleep 5
+            sleep 12
+            adb shell input keyevent KEYCODE_WAKEUP
+            adb shell wm dismiss-keyguard
             adb shell uiautomator dump /sdcard/ui.xml
             adb pull /sdcard/ui.xml /tmp/ui.xml
+            cat /tmp/ui.xml
+            adb logcat -d -s chromium:E AndroidRuntime:E
             python3 -c "import re,subprocess,xml.etree.ElementTree as E; e=next(e for e in E.parse('/tmp/ui.xml').iter('node') if 'Otevřít místní evidenci' in (e.get('text','')+e.get('content-desc',''))); x,y,u,v=map(int,re.findall(r'[0-9]+',e.get('bounds')));subprocess.check_call(['adb','shell','input','tap',str((x+u)//2),str((y+v)//2)])"
             sleep 2
             adb shell input keyevent KEYCODE_VOLUME_UP
