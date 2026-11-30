@@ -33,6 +33,7 @@ jobs:
           name: Zabalto-APK
       - name: Enable emulator acceleration
         run: sudo chmod a+rw /dev/kvm
+      - run: python3 -m pip install websocket-client
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -47,11 +48,9 @@ jobs:
             sleep 12
             adb shell input keyevent KEYCODE_WAKEUP
             adb shell wm dismiss-keyguard
-            adb shell uiautomator dump /sdcard/ui.xml
-            adb pull /sdcard/ui.xml /tmp/ui.xml
-            cat /tmp/ui.xml
-            adb logcat -d -s chromium:E AndroidRuntime:E
-            python3 -c "import re,subprocess,xml.etree.ElementTree as E; e=next(e for e in E.parse('/tmp/ui.xml').iter('node') if 'Otevřít místní evidenci' in (e.get('text','')+e.get('content-desc',''))); x,y,u,v=map(int,re.findall(r'[0-9]+',e.get('bounds')));subprocess.check_call(['adb','shell','input','tap',str((x+u)//2),str((y+v)//2)])"
+            adb forward tcp:9222 localabstract:webview_devtools_remote_$(adb shell pidof cz.nakupsi.zabalto.team | tr -d '\r')
+            curl -s localhost:9222/json/list
+            python3 -c "import json,urllib.request,websocket; t=json.load(urllib.request.urlopen('http://localhost:9222/json/list'))[0]; ws=websocket.create_connection(t['webSocketDebuggerUrl'],suppress_origin=True); ws.send(json.dumps(dict(id=1,method='Runtime.evaluate',params=dict(expression='document.body.innerText')))); print(ws.recv()); ws.send(json.dumps(dict(id=2,method='Runtime.evaluate',params=dict(expression=\"Array.from(document.querySelectorAll('button')).find(x=>x.textContent.includes('místní evidenci')).click()\")))); print(ws.recv())"
             sleep 2
             adb shell input keyevent KEYCODE_VOLUME_UP
             sleep 4
