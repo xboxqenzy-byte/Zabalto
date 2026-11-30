@@ -22,3 +22,36 @@ jobs:
         with:
           name: Zabalto-APK
           path: app/build/outputs/apk/debug/*.apk
+
+  scanner-smoke:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Zabalto-APK
+      - name: Enable emulator acceleration
+        run: sudo chmod a+rw /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back emulated -no-snapshot
+          script: |
+            adb install -g app-debug.apk
+            adb shell am start -n cz.nakupsi.zabalto.team/cz.nakupsi.zabalto.MainActivity
+            sleep 5
+            adb shell uiautomator dump /sdcard/ui.xml
+            adb pull /sdcard/ui.xml /tmp/ui.xml
+            python3 -c "import re,subprocess,xml.etree.ElementTree as E; e=next(e for e in E.parse('/tmp/ui.xml').iter('node') if 'Otevřít místní evidenci' in (e.get('text','')+e.get('content-desc',''))); x,y,u,v=map(int,re.findall(r'[0-9]+',e.get('bounds')));subprocess.check_call(['adb','shell','input','tap',str((x+u)//2),str((y+v)//2)])"
+            sleep 2
+            adb shell input keyevent KEYCODE_VOLUME_UP
+            sleep 4
+            adb shell uiautomator dump /sdcard/scan.xml
+            adb shell cat /sdcard/scan.xml | grep -q 'Naskenuj štítek'
+            adb shell dumpsys media.camera | grep -i 'cz.nakupsi.zabalto.team'
+            adb shell input keyevent KEYCODE_BACK
+            sleep 1
+            adb shell pidof cz.nakupsi.zabalto.team
